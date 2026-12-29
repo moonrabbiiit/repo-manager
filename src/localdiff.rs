@@ -1008,7 +1008,11 @@ fn differing_lines(x: &[u8], y: &[u8]) -> Vec<(usize, usize, String, String)> {
 fn excerpt(line: &[u8]) -> String {
     let cut = |mut text: String| -> String {
         if text.len() > LINE_BYTES {
-            text.truncate(LINE_BYTES);
+            let mut end = LINE_BYTES;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
             text.push('…');
         }
         text
@@ -1459,6 +1463,20 @@ mod tests {
             let report = diagnose(&local, &server, "").unwrap();
             assert!(report.contains("内容不同 1"), "{report}");
         }
+    }
+
+    #[test]
+    fn diagnose_truncates_long_multibyte_lines_without_panicking() {
+        let (local, server) = tree("multibyte_excerpt");
+        let t = 1_700_000_000;
+        let line_a = format!("{}中文内容超长摘录测试\r\n", "a".repeat(LINE_BYTES - 1));
+        let line_b = format!("{}另一段中文内容超长摘录测试\r\n", "a".repeat(LINE_BYTES - 2));
+        put(&local, "LongZh.java", line_a.as_bytes(), t);
+        put(&server, "LongZh.java", line_b.as_bytes(), t + 1);
+        let report = diagnose(&local, &server, "").unwrap();
+        assert!(report.contains("内容不同 1"), "{report}");
+        assert!(report.contains("LongZh.java"), "{report}");
+        assert!(report.contains('…'), "{report}");
     }
 
     #[test]
